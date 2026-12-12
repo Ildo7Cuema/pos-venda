@@ -49,7 +49,7 @@ const BatchInvoiceActions: React.FC = () => {
             await exportInvoicesToPdf(
                 invoices,
                 organization,
-                user?.full_name || 'Operador',
+                user?.name || 'Operador',
                 ({ current, total, invoiceNumber, phase }) => {
                     if (phase === 'zip') {
                         setProgressLabel('A criar ficheiro ZIP…');
@@ -84,7 +84,7 @@ const BatchInvoiceActions: React.FC = () => {
             await printInvoicesBatch(
                 invoices,
                 organization,
-                user?.full_name || 'Operador',
+                user?.name || 'Operador',
                 ({ current, total, invoiceNumber }) => {
                     setProgressLabel(`Impressão ${current}/${total}${invoiceNumber ? ` — ${invoiceNumber}` : ''}`);
                 }
