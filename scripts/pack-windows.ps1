@@ -46,10 +46,10 @@ if (Test-Path $wasmSrcDir) {
     Copy-Item (Join-Path $wasmSrcDir 'sql-wasm.js') $wasmDestDir -Force
 }
 
-Write-Step "A compilar o sistema (npm run build)"
+Write-Step "A compilar o sistema (npm run build:app)"
 $env:NODE_ENV = 'production'
-npm run build
-if ($LASTEXITCODE -ne 0) { throw "npm run build falhou. Corrija os erros antes de empacotar." }
+npm run build:app
+if ($LASTEXITCODE -ne 0) { throw "npm run build:app falhou. Corrija os erros antes de empacotar." }
 
 $standalone = Join-Path $Root '.next\standalone'
 $standaloneServer = Get-ChildItem $standalone -Recurse -Filter 'server.js' -ErrorAction SilentlyContinue | Select-Object -First 1

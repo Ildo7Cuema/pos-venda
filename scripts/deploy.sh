@@ -15,7 +15,7 @@ npm install
 
 # 3. Build
 echo "🏗️  Compilando aplicação..."
-npm run build
+npm run build:app
 
 echo "✅ Sistema atualizado e pronto para produção!"
 echo "Para iniciar, execute: npm start"

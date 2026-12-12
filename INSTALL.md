@@ -9,8 +9,8 @@ O caminho mais simples: criar um instalador nesta máquina e levá-lo noutro com
 ### 1. Nesta máquina (desenvolvimento)
 
 1. Feche o servidor de desenvolvimento se estiver a correr.
-2. Faça duplo clique em `EMPACOTAR.bat` (ou execute `npm run pack:windows`).
-3. Aguarde o fim da compilação. O Windows abre a pasta `dist`.
+2. Execute `npm run build` (ou faça duplo clique em `EMPACOTAR.bat` / `npm run pack:windows`).
+3. Aguarde o fim da compilação e do empacotamento. Com `EMPACOTAR.bat`, o Windows abre a pasta `dist`.
 4. Copie **`KambaPOS-Instalador.zip`** (ou a pasta `KambaPOS-Instalador`) para uma pen USB.
 
 O pacote já inclui um Node.js portátil: o computador do cliente **não precisa** de instalar Node.js nem Git.
@@ -78,11 +78,13 @@ Abra o terminal na pasta do projeto e execute os seguintes comandos:
 # 1. Instalar dependências
 npm install
 
-# 2. Compilar o projeto para produção
-npm run build
+# 2. Compilar o projeto para produção (só Next.js; sem instalador Windows)
+npm run build:app
 ```
 
 Este processo pode levar alguns minutos. Se ocorrerem erros, verifique se todas as dependências do sistema estão instaladas.
+
+> No Windows, `npm run build` também gera `dist\KambaPOS-Instalador` (instalador para clientes).
 
 ## 4. Executando em Produção (manual)
 

@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build:app": "next build",
+    "build": "npm run pack:windows",
     "start": "next start",
     "lint": "eslint",
     "pack:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-windows.ps1"
