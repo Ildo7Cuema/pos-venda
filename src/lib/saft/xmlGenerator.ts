@@ -150,7 +150,7 @@ export class SaftGenerator {
         xml += this.generateProductMasterFiles(masterProducts);
         xml += '  </MasterFiles>\n';
         xml += '  <SourceDocuments>\n';
-        xml += this.generateSalesInvoices(invoicesWithItems);
+        xml += await this.generateSalesInvoices(invoicesWithItems);
         xml += '  </SourceDocuments>\n';
         xml += '</AuditFile>';
 
@@ -317,7 +317,7 @@ export class SaftGenerator {
         return xml;
     }
 
-    private generateSalesInvoices(invoices: Array<Invoice & { items: InvoiceItem[] }>): string {
+    private async generateSalesInvoices(invoices: Array<Invoice & { items: InvoiceItem[] }>): Promise<string> {
         let totalDebit = 0;
         let totalCredit = 0;
         let invoiceXml = '';
@@ -325,6 +325,15 @@ export class SaftGenerator {
         for (const invoice of invoices) {
             const items = invoice.items || [];
             const isCreditNote = invoice.document_type === 'NOTA_CREDITO';
+            const isRectificativo =
+                invoice.document_type === 'NOTA_CREDITO' || invoice.document_type === 'NOTA_DEBITO';
+
+            let sourceReference = '';
+            if (isRectificativo && invoice.source_id) {
+                const source = invoices.find((inv) => inv.id === invoice.source_id)
+                    || await InvoiceRepository.findById(invoice.source_id);
+                sourceReference = source?.invoice_number || invoice.source_id;
+            }
 
             if (isCreditNote) {
                 totalDebit += invoice.total_amount;
@@ -357,6 +366,12 @@ export class SaftGenerator {
             if (items.length === 0) {
                 invoiceXml += `        <Line>\n`;
                 invoiceXml += `          <LineNumber>1</LineNumber>\n`;
+                if (sourceReference) {
+                    invoiceXml += `          <References>\n`;
+                    invoiceXml += `            <Reference>${this.escapeXml(sourceReference)}</Reference>\n`;
+                    invoiceXml += `            <Reason>${this.escapeXml(invoice.notes || 'Rectificação documental')}</Reason>\n`;
+                    invoiceXml += `          </References>\n`;
+                }
                 invoiceXml += `          <ProductCode>GERAL</ProductCode>\n`;
                 invoiceXml += `          <ProductDescription>Serviços diversos</ProductDescription>\n`;
                 invoiceXml += `          <Quantity>1</Quantity>\n`;
@@ -380,6 +395,12 @@ export class SaftGenerator {
                     const lineAmount = Number(item.line_total || 0);
                     invoiceXml += `        <Line>\n`;
                     invoiceXml += `          <LineNumber>${index + 1}</LineNumber>\n`;
+                    if (sourceReference) {
+                        invoiceXml += `          <References>\n`;
+                        invoiceXml += `            <Reference>${this.escapeXml(sourceReference)}</Reference>\n`;
+                        invoiceXml += `            <Reason>${this.escapeXml(invoice.notes || 'Rectificação documental')}</Reason>\n`;
+                        invoiceXml += `          </References>\n`;
+                    }
                     invoiceXml += `          <ProductCode>${this.escapeXml(item.product_code || 'GERAL')}</ProductCode>\n`;
                     invoiceXml += `          <ProductDescription>${this.escapeXml(item.product_name)}</ProductDescription>\n`;
                     invoiceXml += `          <Quantity>${item.quantity}</Quantity>\n`;

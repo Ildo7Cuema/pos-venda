@@ -7,10 +7,11 @@ import { useInvoiceStore } from '@/store/invoiceStore';
 import { useAuthStore } from '@/store/authStore';
 import InvoiceFilters from '@/components/invoices/InvoiceFilters';
 import InvoiceList from '@/components/invoices/InvoiceList';
+import BatchInvoiceActions from '@/components/invoices/BatchInvoiceActions';
 import ProformaModal from '@/components/invoices/ProformaModal';
 import StatsCard from '@/components/dashboard/StatsCard';
 import Button from '@/components/ui/Button';
-import { FileText, CheckCircle, XCircle, Clock, RefreshCw, FilePlus } from 'lucide-react';
+import { FileText, CheckCircle, Clock, RefreshCw, FilePlus } from 'lucide-react';
 
 export default function InvoicesPage() {
     const router = useRouter();
@@ -72,7 +73,8 @@ export default function InvoicesPage() {
                     <h1 className="text-2xl font-bold text-gray-900">Facturas</h1>
                     <p className="text-gray-500">Gestão de documentos fiscais e proformas.</p>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
+                    <BatchInvoiceActions />
                     <Button
                         variant="outline"
                         onClick={handleRefresh}

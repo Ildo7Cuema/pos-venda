@@ -342,6 +342,27 @@ CREATE TABLE IF NOT EXISTS system_settings (
     UNIQUE(organization_id, setting_key)
 );
 
+-- Registo de documentos de certificação AGT (para reimpressão / auditoria)
+CREATE TABLE IF NOT EXISTS agt_certification_documents (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL,
+    invoice_id TEXT NOT NULL,
+    sale_id TEXT,
+    document_type TEXT NOT NULL,
+    invoice_number TEXT NOT NULL,
+    status TEXT NOT NULL,
+    period_label TEXT NOT NULL CHECK (period_label IN ('previous_month', 'current_month')),
+    issue_date TEXT NOT NULL,
+    total_amount REAL NOT NULL,
+    hash_preview TEXT,
+    purpose TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now')),
+    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
+    UNIQUE(organization_id, invoice_id)
+);
+
 -- ============================================
 -- INDICES PARA PERFORMANCE
 -- ============================================

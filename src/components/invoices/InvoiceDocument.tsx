@@ -2,6 +2,7 @@
 
 import React, { forwardRef } from 'react';
 import { InvoiceWithItems, DocumentType, Organization } from '@/types';
+import InvoiceAgtQrCode from '@/components/invoices/InvoiceAgtQrCode';
 
 interface InvoiceDocumentProps {
     invoice: InvoiceWithItems;
@@ -314,10 +315,10 @@ const InvoiceDocument = forwardRef<HTMLDivElement, InvoiceDocumentProps>(
                     </div>
                 </div>
 
-                {/* Footer / Legal / Hash */}
+                {/* Footer / Legal / Hash / QR AGT */}
                 <div style={{ marginTop: 'auto', paddingTop: '8mm', borderTop: '1px solid #f3f4f6', position: 'relative', zIndex: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                        <div style={{ fontSize: '7pt', color: '#9ca3af' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '6mm' }}>
+                        <div style={{ fontSize: '7pt', color: '#9ca3af', flex: 1, minWidth: 0 }}>
                             <p style={{ fontFamily: 'monospace', margin: 0 }}>
                                 {invoice.is_fiscal ? (
                                     <>
@@ -339,6 +340,11 @@ const InvoiceDocument = forwardRef<HTMLDivElement, InvoiceDocumentProps>(
                                     <span style={{ fontWeight: 700 }}>ESTE DOCUMENTO NÃO SERVE DE FACTURA</span>
                                 )}
                             </p>
+                            {invoice.atcud && invoice.is_fiscal && (
+                                <p style={{ margin: '1.5mm 0 0 0', fontFamily: 'monospace', color: '#6b7280' }}>
+                                    ATCUD: {invoice.atcud}
+                                </p>
+                            )}
                             <p style={{ marginTop: '2mm', margin: '2mm 0 0 0' }}>KAMBA Money - Software Certificado</p>
                             {invoice.hash && (
                                 <p
@@ -346,7 +352,7 @@ const InvoiceDocument = forwardRef<HTMLDivElement, InvoiceDocumentProps>(
                                         fontSize: '5pt',
                                         color: '#d1d5db',
                                         wordBreak: 'break-all',
-                                        maxWidth: '100mm',
+                                        maxWidth: '95mm',
                                         fontFamily: 'monospace',
                                         lineHeight: 1.3,
                                         marginTop: '1mm',
@@ -356,16 +362,27 @@ const InvoiceDocument = forwardRef<HTMLDivElement, InvoiceDocumentProps>(
                                     Full Hash: {invoice.hash}
                                 </p>
                             )}
+                            <div style={{ marginTop: '3mm', fontSize: '7pt', color: '#9ca3af' }}>
+                                <p style={{ marginBottom: '1mm', margin: '0 0 1mm 0' }}>
+                                    Operador: {operatorName || 'Sistema'}
+                                </p>
+                                <p style={{ marginBottom: '1mm', fontStyle: 'italic', margin: '0 0 1mm 0' }}>
+                                    &quot;Os bens e serviços foram colocados à disposição do adquirente nesta data&quot;
+                                </p>
+                                Página: 1 de 1
+                            </div>
                         </div>
-                        <div style={{ textAlign: 'right', fontSize: '7pt', color: '#9ca3af' }}>
-                            <p style={{ marginBottom: '1mm' }}>
-                                Operador: {operatorName || 'Sistema'}
-                            </p>
-                            <p style={{ marginBottom: '1mm', fontStyle: 'italic' }}>
-                                "Os bens e serviços foram colocado a disposição do adequerente neste data"
-                            </p>
-                            Página: 1 de 1
-                        </div>
+
+                        {invoice.is_fiscal && invoice.document_type !== 'FACTURA_PROFORMA' && (
+                            <div style={{ flexShrink: 0 }}>
+                                <InvoiceAgtQrCode
+                                    qrCodeUrl={invoice.qr_code}
+                                    issuerNif={organization?.nif}
+                                    documentNo={invoice.invoice_number}
+                                    sizeMm={28}
+                                />
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

@@ -179,6 +179,48 @@ class SQLiteManager {
                         this.db.run(`CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name)`);
                     }
 
+                    if (!tableNames.includes('system_settings')) {
+                        console.log('Running migration: Creating system_settings table');
+                        this.db.run(`
+                            CREATE TABLE IF NOT EXISTS system_settings (
+                                id TEXT PRIMARY KEY,
+                                organization_id TEXT NOT NULL,
+                                setting_key TEXT NOT NULL,
+                                setting_value TEXT,
+                                setting_type TEXT DEFAULT 'STRING' CHECK (setting_type IN ('STRING', 'NUMBER', 'BOOLEAN', 'JSON')),
+                                description TEXT,
+                                created_at TEXT DEFAULT (datetime('now')),
+                                updated_at TEXT DEFAULT (datetime('now')),
+                                UNIQUE(organization_id, setting_key)
+                            )
+                        `);
+                    }
+
+                    if (!tableNames.includes('agt_certification_documents')) {
+                        console.log('Running migration: Creating agt_certification_documents table');
+                        this.db.run(`
+                            CREATE TABLE IF NOT EXISTS agt_certification_documents (
+                                id TEXT PRIMARY KEY,
+                                organization_id TEXT NOT NULL,
+                                invoice_id TEXT NOT NULL,
+                                sale_id TEXT,
+                                document_type TEXT NOT NULL,
+                                invoice_number TEXT NOT NULL,
+                                status TEXT NOT NULL,
+                                period_label TEXT NOT NULL CHECK (period_label IN ('previous_month', 'current_month')),
+                                issue_date TEXT NOT NULL,
+                                total_amount REAL NOT NULL,
+                                hash_preview TEXT,
+                                purpose TEXT NOT NULL,
+                                created_at TEXT DEFAULT (datetime('now')),
+                                updated_at TEXT DEFAULT (datetime('now')),
+                                UNIQUE(organization_id, invoice_id)
+                            )
+                        `);
+                        this.db.run(`CREATE INDEX IF NOT EXISTS idx_agt_cert_docs_org ON agt_certification_documents(organization_id)`);
+                        this.db.run(`CREATE INDEX IF NOT EXISTS idx_agt_cert_docs_invoice ON agt_certification_documents(invoice_id)`);
+                    }
+
                     // 5. Subscription Requests Column Migrations (Post-Create check)
                     const requestCols = this.query("PRAGMA table_info(subscription_requests)");
 

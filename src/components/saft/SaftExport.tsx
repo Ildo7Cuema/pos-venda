@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import Card from '@/components/ui/Card';
-import { Download, FileCode, CheckCircle, AlertTriangle, Loader2 } from 'lucide-react';
+import { Download, FileCode, CheckCircle, AlertTriangle, Loader2, ShieldCheck } from 'lucide-react';
 import { SaftGenerator } from '@/lib/saft/xmlGenerator';
 import { useAuthStore } from '@/store/authStore';
 import { OrganizationRepository, type Organization } from '@/lib/db/repositories/OrganizationRepository';
 
 export default function SaftExport() {
     const { user } = useAuthStore();
+    const isSuperAdmin = user?.role === 'SUPERADMIN';
     const [isLoading, setIsLoading] = useState(false);
     const [organization, setOrganization] = useState<Organization | null>(null);
     const [startDate, setStartDate] = useState(() => {
@@ -69,6 +71,28 @@ export default function SaftExport() {
     };
 
     return (
+        <div className="space-y-6">
+            {isSuperAdmin && (
+                <Card>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                            <ShieldCheck className="w-5 h-5 text-amber-700 mt-0.5" />
+                            <div>
+                                <h3 className="font-semibold text-gray-900">Seeds de Certificação AGT</h3>
+                                <p className="text-sm text-gray-500 mt-1">
+                                    Antes de exportar o SAF-T de teste, aplique as seeds no menu Certificação AGT.
+                                </p>
+                            </div>
+                        </div>
+                        <Link
+                            href="/dashboard/settings?tab=agt"
+                            className="inline-flex items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+                        >
+                            Abrir Certificação AGT
+                        </Link>
+                    </div>
+                </Card>
+            )}
         <Card>
             <div className="flex items-center gap-3 mb-6 border-b pb-4">
                 <FileCode className="w-6 h-6 text-blue-600" />
@@ -122,5 +146,6 @@ export default function SaftExport() {
                 <span>Gerar e Descarregar XML</span>
             </button>
         </Card>
+        </div>
     );
 }

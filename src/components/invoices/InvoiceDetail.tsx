@@ -47,12 +47,21 @@ const InvoiceDetail: React.FC<InvoiceDetailProps> = ({ invoice }) => {
     // Referência ao componente InvoiceDocument para geração de PDF
     const invoiceDocumentRef = useRef<HTMLDivElement>(null);
 
-    // Fetch Organization Details
+    // Fetch Organization Details + garantir QR AGT em facturas antigas
     useEffect(() => {
         if (invoice?.organization_id) {
             try {
                 const org = db.queryOne<Organization>('SELECT * FROM organizations WHERE id = ?', [invoice.organization_id]);
                 setOrganization(org);
+
+                if (
+                    invoice.is_fiscal &&
+                    invoice.document_type !== 'FACTURA_PROFORMA' &&
+                    !invoice.qr_code
+                ) {
+                    InvoiceRepository.backfillAgtQrCodes(invoice.organization_id);
+                    void fetchInvoiceById(invoice.id);
+                }
             } catch (error) {
                 console.error('Failed to fetch organization details:', error);
             }
@@ -71,7 +80,7 @@ const InvoiceDetail: React.FC<InvoiceDetailProps> = ({ invoice }) => {
 
         // Update print count from invoice prop
         setPrintCount(invoice.print_count || 0);
-    }, [invoice]);
+    }, [invoice, fetchInvoiceById]);
 
     if (!invoice) return null;
 

@@ -1,13 +1,20 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import db from '@/lib/db/sqlite';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { Database, Download, RefreshCw, Trash2, Save, HardDrive } from 'lucide-react';
+import { Database, Download, RefreshCw, Save, HardDrive, FileCheck2, Printer, ExternalLink } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import ConfirmationModal from '@/components/ui/ConfirmationModal';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
+import {
+    AgtCertificationDocumentRecord,
+    backfillAgtRegistryFromInvoices,
+    listAgtCertificationDocuments,
+    runAgtCertificationSeed,
+} from '@/lib/db/seeds/agtCertificationSeed';
 
 const DatabaseSettings: React.FC = () => {
     const toast = useToast();
@@ -15,10 +22,23 @@ const DatabaseSettings: React.FC = () => {
     const [isLoading, setIsLoading] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
     const [isSeeding, setIsSeeding] = useState(false);
+    const [isAgtSeeding, setIsAgtSeeding] = useState(false);
     const [tableInspectorRefreshKey, setTableInspectorRefreshKey] = useState(0);
+    const [agtDocs, setAgtDocs] = useState<AgtCertificationDocumentRecord[]>([]);
 
     // Modal State
     const [showSeedModal, setShowSeedModal] = useState(false);
+    const [showAgtSeedModal, setShowAgtSeedModal] = useState(false);
+
+    const refreshAgtRegistry = () => {
+        try {
+            backfillAgtRegistryFromInvoices();
+            setAgtDocs(listAgtCertificationDocuments());
+        } catch (error) {
+            console.error('Failed to load AGT registry:', error);
+            setAgtDocs([]);
+        }
+    };
 
     const refreshStats = () => {
         try {
@@ -27,6 +47,18 @@ const DatabaseSettings: React.FC = () => {
         } catch (error) {
             console.error('Failed to get stats:', error);
         }
+    };
+
+    const downloadSqliteBackup = async (filenamePrefix: string) => {
+        const blob = await db.exportDatabase();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${filenamePrefix}-${new Date().toISOString().split('T')[0]}.sqlite`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
     };
 
     const confirmSeed = async () => {
@@ -96,13 +128,49 @@ const DatabaseSettings: React.FC = () => {
         }
     };
 
+    const confirmAgtSeed = async () => {
+        setIsAgtSeeding(true);
+        try {
+            const result = await runAgtCertificationSeed(false);
+            refreshAgtRegistry();
+            db.save();
+
+            if (result.alreadyApplied) {
+                toast.info(
+                    'Documentos AGT já no banco',
+                    `${result.documents.length} registos disponíveis para reimpressão em Facturas. Backup da BD recomendado.`
+                );
+            } else {
+                toast.success(
+                    'Seeds AGT gravadas na BD',
+                    `${result.documents.length} documentos persistidos (invoices + vendas + registo AGT + auditoria). Pode reabrir e imprimir a qualquer momento.`
+                );
+                try {
+                    await downloadSqliteBackup('agt-certificacao-backup');
+                    toast.success('Backup AGT', 'Ficheiro .sqlite descarregado para arquivo de certificação.');
+                } catch (backupError) {
+                    console.error(backupError);
+                    toast.error('Backup', 'Documentos gravados, mas falhou o download automático do .sqlite.');
+                }
+            }
+            refreshStats();
+            setTableInspectorRefreshKey((prev) => prev + 1);
+        } catch (error) {
+            console.error(error);
+            toast.error('Erro AGT', error instanceof Error ? error.message : 'Falha ao gerar seeds de certificação.');
+        } finally {
+            setIsAgtSeeding(false);
+            setShowAgtSeedModal(false);
+        }
+    };
+
     const handleSeed = () => setShowSeedModal(true);
+    const handleAgtSeed = () => setShowAgtSeedModal(true);
     const refreshKey = useDataRefresh();
 
     useEffect(() => {
         refreshStats();
-        // Update stats every 5 seconds to show real-time changes
-        // Also update when refreshKey changes
+        refreshAgtRegistry();
         const interval = setInterval(refreshStats, 5000);
         return () => clearInterval(interval);
     }, [refreshKey]);
@@ -110,15 +178,7 @@ const DatabaseSettings: React.FC = () => {
     const handleExport = async () => {
         setIsExporting(true);
         try {
-            const blob = await db.exportDatabase();
-            const url = window.URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `pos-angola-backup-${new Date().toISOString().split('T')[0]}.sqlite`;
-            document.body.appendChild(a);
-            a.click();
-            window.URL.revokeObjectURL(url);
-            document.body.removeChild(a);
+            await downloadSqliteBackup('pos-angola-backup');
             toast.success('Sucesso', 'Base de dados exportada com sucesso.');
         } catch (error) {
             console.error(error);
@@ -163,6 +223,16 @@ const DatabaseSettings: React.FC = () => {
                 confirmLabel="Gerar Dados"
                 variant="warning"
                 isLoading={isSeeding}
+            />
+            <ConfirmationModal
+                isOpen={showAgtSeedModal}
+                onClose={() => setShowAgtSeedModal(false)}
+                onConfirm={confirmAgtSeed}
+                title="Gerar Seeds de Certificação AGT?"
+                message="Cria o pacote mínimo normativo (DE 74/19): Proformas, FT/FR/FS emitidas e anuladas (mês passado e corrente), NC/ND rectificativos e vendas associadas, com hash RSA e numeração sequencial. Ideal para exportar SAF-T e apresentar à AGT. Só deve correr uma vez por organização."
+                confirmLabel="Gerar Seeds AGT"
+                variant="warning"
+                isLoading={isAgtSeeding}
             />
             <Card>
                 <div className="flex items-center gap-2 mb-6">
@@ -259,7 +329,110 @@ const DatabaseSettings: React.FC = () => {
                         <Database size={18} className="mr-2" />
                         Gerar Dados de Teste
                     </Button>
+                    <Button
+                        onClick={handleAgtSeed}
+                        variant="outline"
+                        isLoading={isAgtSeeding}
+                        className="text-amber-700 hover:bg-amber-50 border-amber-300"
+                    >
+                        <FileCheck2 size={18} className="mr-2" />
+                        Seeds Certificação AGT
+                    </Button>
                 </div>
+                <p className="mt-4 text-sm text-gray-500">
+                    As seeds AGT gravam facturas, itens, vendas e um registo formal na tabela
+                    <span className="font-mono text-gray-700"> agt_certification_documents </span>
+                    — pode reabrir qualquer documento em Facturas e imprimir / PDF / XML outra vez.
+                    Exporte também SAF-T em <span className="font-medium text-gray-700">Fiscal / SAF-T</span>.
+                </p>
+            </Card>
+
+            <Card>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2">
+                        <FileCheck2 className="w-5 h-5 text-amber-600" />
+                        <div>
+                            <h2 className="text-lg font-semibold text-gray-900">Registo AGT na Base de Dados</h2>
+                            <p className="text-sm text-gray-500">
+                                Documentos persistidos para reimpressão quando a AGT solicitar.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <Button onClick={refreshAgtRegistry} size="sm" variant="outline">
+                            <RefreshCw size={16} className="mr-2" />
+                            Sincronizar registo
+                        </Button>
+                        <Link href="/dashboard/invoices">
+                            <Button size="sm" variant="outline">
+                                <Printer size={16} className="mr-2" />
+                                Abrir Facturas
+                            </Button>
+                        </Link>
+                    </div>
+                </div>
+
+                {agtDocs.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
+                        Ainda sem registo AGT. Clique em <strong>Seeds Certificação AGT</strong> para gravar
+                        os documentos de teste na base de dados.
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto border rounded-lg">
+                        <table className="w-full text-sm">
+                            <thead className="bg-gray-50 text-left text-gray-600">
+                                <tr>
+                                    <th className="px-3 py-2 font-medium">Número</th>
+                                    <th className="px-3 py-2 font-medium">Tipo</th>
+                                    <th className="px-3 py-2 font-medium">Período</th>
+                                    <th className="px-3 py-2 font-medium">Estado</th>
+                                    <th className="px-3 py-2 font-medium">Total</th>
+                                    <th className="px-3 py-2 font-medium">Reimprimir</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {agtDocs.map((doc) => (
+                                    <tr key={doc.id} className="border-t">
+                                        <td className="px-3 py-2 font-mono text-gray-900">{doc.invoice_number}</td>
+                                        <td className="px-3 py-2 text-gray-700">{doc.document_type}</td>
+                                        <td className="px-3 py-2 text-gray-600">
+                                            {doc.period_label === 'previous_month' ? 'Mês passado' : 'Mês corrente'}
+                                        </td>
+                                        <td className="px-3 py-2">
+                                            <span
+                                                className={
+                                                    doc.status === 'ANULADA'
+                                                        ? 'text-red-600 font-medium'
+                                                        : 'text-green-700 font-medium'
+                                                }
+                                            >
+                                                {doc.status}
+                                            </span>
+                                        </td>
+                                        <td className="px-3 py-2 text-gray-900">
+                                            {Number(doc.total_amount).toLocaleString('pt-AO', {
+                                                minimumFractionDigits: 2,
+                                            })}{' '}
+                                            Kz
+                                        </td>
+                                        <td className="px-3 py-2">
+                                            <Link
+                                                href={`/dashboard/invoices/${doc.invoice_id}`}
+                                                className="inline-flex items-center gap-1 text-blue-700 hover:underline"
+                                            >
+                                                Abrir <ExternalLink size={14} />
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                        <div className="bg-gray-50 px-3 py-2 text-xs text-gray-500 border-t">
+                            {agtDocs.length} documento(s) na tabela <code>agt_certification_documents</code> +
+                            facturas/itens/vendas/auditoria. Use &quot;Abrir&quot; para imprimir ou gerar PDF/XML.
+                        </div>
+                    </div>
+                )}
             </Card>
 
             <TableInspector key={tableInspectorRefreshKey} />

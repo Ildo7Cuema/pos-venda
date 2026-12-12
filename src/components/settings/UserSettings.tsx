@@ -6,14 +6,19 @@ import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
-import { User, Save, Lock } from 'lucide-react';
+import { User, Save, Lock, ShieldCheck } from 'lucide-react';
 import db from '@/lib/db/sqlite';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
 
-const UserSettings: React.FC = () => {
+interface UserSettingsProps {
+    onOpenAgtTab?: () => void;
+}
+
+const UserSettings: React.FC<UserSettingsProps> = ({ onOpenAgtTab }) => {
     const toast = useToast();
     const { user, setUser } = useAuthStore();
     const refreshKey = useDataRefresh();
+    const isSuperAdmin = user?.role === 'SUPERADMIN';
 
     const [formData, setFormData] = useState({
         fullName: '',
@@ -145,6 +150,33 @@ const UserSettings: React.FC = () => {
     };
 
     return (
+        <div className="space-y-6">
+            {isSuperAdmin && (
+                <Card className="border-amber-200 bg-amber-50/40">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                            <ShieldCheck className="w-5 h-5 text-amber-700 mt-0.5" />
+                            <div>
+                                <h3 className="font-semibold text-amber-950">Seeds de Certificação AGT</h3>
+                                <p className="text-sm text-amber-900/80 mt-1">
+                                    Não ficam no perfil. Abra o menu <strong>Certificação AGT</strong> nas
+                                    Configurações para aplicar e reimprimir os documentos de teste.
+                                </p>
+                            </div>
+                        </div>
+                        {onOpenAgtTab && (
+                            <Button
+                                variant="primary"
+                                onClick={onOpenAgtTab}
+                                className="bg-amber-600 hover:bg-amber-700 border-amber-600 shrink-0"
+                            >
+                                Ir para Certificação AGT
+                            </Button>
+                        )}
+                    </div>
+                </Card>
+            )}
+
         <Card>
             <div className="flex items-center gap-2 mb-6">
                 <User className="w-5 h-5 text-gray-400" />
@@ -217,6 +249,7 @@ const UserSettings: React.FC = () => {
                 </div>
             </div>
         </Card>
+        </div>
     );
 };
 

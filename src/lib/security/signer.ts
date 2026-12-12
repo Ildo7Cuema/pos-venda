@@ -1,4 +1,4 @@
-
+import forge from 'node-forge';
 import { Invoice } from '@/types';
 
 /**
@@ -11,90 +11,68 @@ export interface SigningKeys {
 }
 
 /**
- * Signer Class for Angola AGT Compliance (Decreto Presidencial 312/18)
- * Uses RSA-SHA1 to sign invoice data via Web Crypto API.
+ * Assinatura fiscal AGT (Decreto Presidencial 312/18 / DE 74/19)
+ * Usa RSA-SHA1 com node-forge — Web Crypto rejeita SHA-1 em vários browsers.
+ *
+ * Formato a assinar: Date;SystemEntryDate;InvoiceNo;GrossTotal;PreviousHash
  */
 export class InvoiceSigner {
+    private static formatPayload(invoice: Invoice, previousHash: string = ''): string {
+        const issueRaw = invoice.issue_date;
+        const entryRaw = invoice.system_entry_date || invoice.issue_date;
 
-    private static pemToArrayBuffer(pem: string): ArrayBuffer {
-        const b64Lines = pem.replace(/(-----(BEGIN|END) [A-Z ]+-----|\r|\n)/g, '');
-        const b64Prefix = b64Lines.replace(/ /g, ''); // clean up any extra spaces
-        const binaryString = window.atob(b64Prefix);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
+        const issueDate = new Date(issueRaw);
+        const entryDate = new Date(entryRaw);
+
+        if (Number.isNaN(issueDate.getTime())) {
+            throw new Error(`Data de emissão inválida: ${issueRaw}`);
         }
-        return bytes.buffer;
+        if (Number.isNaN(entryDate.getTime())) {
+            throw new Error(`SystemEntryDate inválida: ${entryRaw}`);
+        }
+        if (typeof invoice.total_amount !== 'number' || Number.isNaN(invoice.total_amount)) {
+            throw new Error(`Total do documento inválido: ${invoice.total_amount}`);
+        }
+        if (!invoice.invoice_number) {
+            throw new Error('Número de factura em falta para assinatura');
+        }
+
+        const invoiceDate = issueDate.toISOString().split('T')[0];
+        // SAF-T: YYYY-MM-DDThh:mm:ss (sem milissegundos / Z)
+        const systemEntryDate = entryDate.toISOString().replace(/\.\d{3}Z$/, '');
+        const grossTotal = invoice.total_amount.toFixed(2);
+
+        return `${invoiceDate};${systemEntryDate};${invoice.invoice_number};${grossTotal};${previousHash || ''}`;
     }
 
-    private static async importPrivateKey(pem: string): Promise<CryptoKey> {
-        const binaryDer = this.pemToArrayBuffer(pem);
-        return await window.crypto.subtle.importKey(
-            'pkcs8',
-            binaryDer,
-            {
-                name: 'RSASSA-PKCS1-v1_5',
-                hash: { name: 'SHA-1' },
-            },
-            false,
-            ['sign']
-        );
-    }
-
-    private static async importPublicKey(pem: string): Promise<CryptoKey> {
-        const binaryDer = this.pemToArrayBuffer(pem);
-        return await window.crypto.subtle.importKey(
-            'spki',
-            binaryDer,
-            {
-                name: 'RSASSA-PKCS1-v1_5',
-                hash: { name: 'SHA-1' },
-            },
-            false,
-            ['verify']
-        );
+    private static normalizePem(pem: string): string {
+        if (!pem || typeof pem !== 'string') {
+            throw new Error('Chave privada em falta ou inválida');
+        }
+        // Aceitar PEM colado com "\n" literais vindos de env
+        let normalized = pem.trim().replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
+        if (!normalized.includes('BEGIN') || !normalized.includes('PRIVATE KEY')) {
+            throw new Error('Chave privada não está em formato PEM PKCS#8');
+        }
+        return normalized;
     }
 
     /**
-     * Generates the RSA-SHA1 hash for a given invoice.
-     * Format: Date;SystemEntryDate;InvoiceNo;GrossTotal;PreviousHash
-     * 
-     * @param invoice The invoice data to sign
-     * @param previousHash The hash of the previous invoice (or empty string if first)
-     * @param privateKey The RSA private key in PEM format (PKCS#8)
-     * @returns The base64 encoded signature
+     * Gera a assinatura RSA-SHA1 (Base64) do documento.
      */
-    static async generateHash(invoice: Invoice, previousHash: string = '', privateKey: string): Promise<string> {
+    static async generateHash(
+        invoice: Invoice,
+        previousHash: string = '',
+        privateKeyPem: string
+    ): Promise<string> {
         try {
-            // 1. Format Data: Date;SystemEntryDate;InvoiceNo;GrossTotal;PreviousHash
-            // Dates must be YYYY-MM-DD
-            // SystemEntryDate must be YYYY-MM-DDTHH:mm:ss
-
-            const invoiceDate = new Date(invoice.issue_date).toISOString().split('T')[0];
-            const systemEntryDate = new Date(invoice.system_entry_date).toISOString().replace(/\.\d+Z$/, ''); // Remove ms
-            const grossTotal = invoice.total_amount.toFixed(2);
-
-            const dataToSign = `${invoiceDate};${systemEntryDate};${invoice.invoice_number};${grossTotal};${previousHash}`;
-            const encoder = new TextEncoder();
-            const data = encoder.encode(dataToSign);
-
-            // 2. Sign with RSA-SHA1
-            const key = await this.importPrivateKey(privateKey);
-            const signature = await window.crypto.subtle.sign(
-                'RSASSA-PKCS1-v1_5',
-                key,
-                data
-            );
-
-            // Convert ArrayBuffer to Base64
-            let binary = '';
-            const bytes = new Uint8Array(signature);
-            const len = bytes.byteLength;
-            for (let i = 0; i < len; i++) {
-                binary += String.fromCharCode(bytes[i]);
-            }
-            return window.btoa(binary);
-
+            const dataToSign = this.formatPayload(invoice, previousHash);
+            const pem = this.normalizePem(privateKeyPem);
+            const privateKey = forge.pki.privateKeyFromPem(pem);
+            const md = forge.md.sha1.create();
+            md.update(dataToSign, 'utf8');
+            const signature = privateKey.sign(md);
+            return forge.util.encode64(signature);
         } catch (error) {
             console.error('Error generating hash:', error);
             throw new Error(`Failed to generate invoice hash: ${(error as Error).message}`);
@@ -102,33 +80,21 @@ export class InvoiceSigner {
     }
 
     /**
-     * Verified a hash signature
+     * Verifica a assinatura com a chave pública PEM (SPKI).
      */
-    static async verifyHash(invoice: Invoice, previousHash: string = '', signature: string, publicKey: string): Promise<boolean> {
+    static async verifyHash(
+        invoice: Invoice,
+        previousHash: string = '',
+        signatureB64: string,
+        publicKeyPem: string
+    ): Promise<boolean> {
         try {
-            const invoiceDate = new Date(invoice.issue_date).toISOString().split('T')[0];
-            const systemEntryDate = new Date(invoice.system_entry_date).toISOString().replace(/\.\d+Z$/, '');
-            const grossTotal = invoice.total_amount.toFixed(2);
-
-            const dataVerifiable = `${invoiceDate};${systemEntryDate};${invoice.invoice_number};${grossTotal};${previousHash}`;
-            const encoder = new TextEncoder();
-            const data = encoder.encode(dataVerifiable);
-
-            const key = await this.importPublicKey(publicKey);
-
-            // Signature is expected to be base64 string
-            const binaryString = window.atob(signature);
-            const bytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) {
-                bytes[i] = binaryString.charCodeAt(i);
-            }
-
-            return await window.crypto.subtle.verify(
-                'RSASSA-PKCS1-v1_5',
-                key,
-                bytes,
-                data
-            );
+            const dataVerifiable = this.formatPayload(invoice, previousHash);
+            const publicKey = forge.pki.publicKeyFromPem(publicKeyPem.trim().replace(/\\n/g, '\n'));
+            const md = forge.md.sha1.create();
+            md.update(dataVerifiable, 'utf8');
+            const signature = forge.util.decode64(signatureB64);
+            return publicKey.verify(md.digest().bytes(), signature);
         } catch (error) {
             console.error('Error verifying hash:', error);
             return false;

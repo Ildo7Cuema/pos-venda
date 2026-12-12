@@ -118,6 +118,12 @@ VALUES (
     '{"role": "SUPERADMIN", "email": "ildocuema@gmail.com", "full_name": "Ildo Cuema - SuperAdmin"}'::jsonb
 );
 
+-- Nota AGT: documentos fiscais de certificação (proformas, FT/FR/FS emitidas e
+-- anuladas, NC/ND) NÃO são inseridos aqui porque o hash RSA-SHA1 e a cadeia
+-- de assinaturas têm de ser gerados no cliente (SQLite WASM + chave privada).
+-- Use na app: Configurações → Base de Dados → "Seeds Certificação AGT"
+-- Módulo: src/lib/db/seeds/agtCertificationSeed.ts (Decreto Executivo n.º 74/19)
+
 -- Mensagem de conclusão
 DO $$
 BEGIN
@@ -126,4 +132,5 @@ BEGIN
     RAISE NOTICE '  Password: Ildo7..Marques';
     RAISE NOTICE '  Organização: KAMBA Money - Administração';
     RAISE NOTICE '  Produtos de exemplo: 6 produtos cadastrados';
+    RAISE NOTICE '  Seeds AGT: gerar na UI (Base de Dados → Seeds Certificação AGT)';
 END $$;

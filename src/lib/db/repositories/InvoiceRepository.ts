@@ -7,6 +7,8 @@ import db from '../sqlite';
 import { Invoice, InvoiceItem, InvoiceWithItems, DocumentType, InvoiceStatus } from '@/types';
 import { InvoiceSigner } from '@/lib/security/signer';
 import { getPrivateKey } from '@/lib/security/keyManager';
+import { buildAgtConsultationUrl, shouldIncludeAgtQrCode } from '@/lib/agt/invoiceQrCode';
+import { OrganizationRepository } from '@/lib/db/repositories/OrganizationRepository';
 import { v4 as uuidv4 } from 'uuid';
 
 
@@ -32,12 +34,15 @@ export interface InvoiceStats {
 export class InvoiceRepository {
     /**
      * Gerar próximo número de factura
+     * A série inclui o ano fiscal da data de emissão (normativo AGT: ano na série, não na sequência).
      */
     static async getNextInvoiceNumber(
         organizationId: string,
-        documentType: DocumentType
+        documentType: DocumentType,
+        issueDate?: string
     ): Promise<{ number: string; sequence: number; series: string }> {
-        const year = new Date().getFullYear();
+        const refDate = issueDate ? new Date(issueDate) : new Date();
+        const year = Number.isNaN(refDate.getTime()) ? new Date().getFullYear() : refDate.getFullYear();
         const typePrefix = this.getDocTypePrefix(documentType);
         const series = `${typePrefix}${year}`;
 
@@ -89,13 +94,17 @@ export class InvoiceRepository {
     ): Promise<Invoice> {
         const id = uuidv4();
         const now = new Date().toISOString();
+        const systemEntryDate = invoice.system_entry_date || now;
         const { number, sequence, series } = await this.getNextInvoiceNumber(
             invoice.organization_id,
-            invoice.document_type
+            invoice.document_type,
+            invoice.issue_date
         );
 
         // Determinar se é fiscal
         const isFiscal = invoice.document_type !== 'FACTURA_PROFORMA';
+        // ATCUD provisório até código oficial da AGT (formato CódigoValidação-Sequência)
+        const atcud = invoice.atcud || (isFiscal ? `0-${String(sequence).padStart(5, '0')}` : undefined);
 
         // 1. Get Previous Hash
         const previousInvoiceSql = `
@@ -119,7 +128,7 @@ export class InvoiceRepository {
             sequence_number: sequence,
             is_fiscal: isFiscal,
             issue_date: invoice.issue_date,
-            system_entry_date: now,
+            system_entry_date: systemEntryDate,
             total_amount: invoice.total_amount
         } as Invoice;
 
@@ -135,7 +144,24 @@ export class InvoiceRepository {
                 hashControl = '1'; // Key Version
             } catch (err) {
                 console.error('Failed to sign invoice:', err);
-                throw new Error('Erro ao assinar documento fiscal. Verifique a configuração de chaves.');
+                const detail = err instanceof Error ? err.message : String(err);
+                throw new Error(`Erro ao assinar documento fiscal: ${detail}`);
+            }
+        }
+
+        // 3b. QR Code AGT — URL de consulta (NIF emitente + nº documento)
+        let qrCode = invoice.qr_code || '';
+        if (!qrCode && shouldIncludeAgtQrCode(invoice.document_type, isFiscal)) {
+            try {
+                const org = OrganizationRepository.findById(invoice.organization_id);
+                const issuerNif = (org?.nif || '').trim();
+                if (issuerNif) {
+                    qrCode = buildAgtConsultationUrl(issuerNif, number);
+                } else {
+                    console.warn('[Invoice] QR AGT não gerado: organização sem NIF');
+                }
+            } catch (qrErr) {
+                console.error('[Invoice] Falha ao gerar URL QR AGT:', qrErr);
             }
         }
 
@@ -164,7 +190,7 @@ export class InvoiceRepository {
             series,
             sequence,
             invoice.issue_date,
-            now, // system_entry_date
+            systemEntryDate,
             invoice.due_date || null,
             invoice.tax_date,
             invoice.customer_name,
@@ -178,8 +204,8 @@ export class InvoiceRepository {
             invoice.total_amount,
             hash || null,
             hashControl || null,
-            invoice.qr_code || null,
-            invoice.atcud || null,
+            qrCode || null,
+            atcud || null,
             invoice.status || 'EMITIDA',
             invoice.payment_method || null,
             invoice.payment_status,
@@ -230,9 +256,48 @@ export class InvoiceRepository {
             invoice_series: series,
             sequence_number: sequence,
             is_fiscal: isFiscal,
+            system_entry_date: systemEntryDate,
+            hash: hash || undefined,
+            hash_control: hashControl || undefined,
+            qr_code: qrCode || undefined,
+            atcud,
             created_at: now,
             updated_at: now
         } as Invoice;
+    }
+
+    /**
+     * Preenche qr_code AGT em facturas fiscais antigas sem QR (reimpressão / certificação).
+     */
+    static backfillAgtQrCodes(organizationId: string): number {
+        const org = OrganizationRepository.findById(organizationId);
+        const issuerNif = (org?.nif || '').trim();
+        if (!issuerNif) return 0;
+
+        const missing = db.query<{ id: string; invoice_number: string; document_type: string; is_fiscal: number }>(
+            `SELECT id, invoice_number, document_type, is_fiscal FROM invoices
+             WHERE organization_id = ?
+               AND (qr_code IS NULL OR qr_code = '')
+               AND document_type != 'FACTURA_PROFORMA'
+               AND is_fiscal = 1`,
+            [organizationId]
+        );
+
+        let updated = 0;
+        for (const row of missing) {
+            try {
+                const url = buildAgtConsultationUrl(issuerNif, row.invoice_number);
+                db.run(`UPDATE invoices SET qr_code = ?, updated_at = ? WHERE id = ?`, [
+                    url,
+                    new Date().toISOString(),
+                    row.id,
+                ]);
+                updated += 1;
+            } catch (e) {
+                console.warn('[Invoice] backfill QR falhou para', row.invoice_number, e);
+            }
+        }
+        return updated;
     }
 
     /**
@@ -310,10 +375,18 @@ export class InvoiceRepository {
     }
 
     /**
-     * Anular factura
+     * Anular factura (estado SAF-T InvoiceStatus = A)
+     * @param cancelledAt — opcional; permite datar anulações em seeds/testes de certificação
      */
-    static async cancel(id: string, reason: string, userId: string, organizationId: string): Promise<void> {
+    static async cancel(
+        id: string,
+        reason: string,
+        userId: string,
+        organizationId: string,
+        cancelledAt?: string
+    ): Promise<void> {
         const now = new Date().toISOString();
+        const statusDate = cancelledAt || now;
 
         // 1. Get invoice items to restore stock
         const items = await this.findItems(id);
@@ -329,7 +402,7 @@ export class InvoiceRepository {
                     movement_type: 'DEVOLUCAO', // Restores stock
                     quantity: item.quantity,
                     user_id: userId,
-                    movement_date: now,
+                    movement_date: statusDate,
                     notes: `Anulação da factura ${id}: ${reason}`,
                     reference_id: id,
                     reference_type: 'VENDA'
@@ -346,7 +419,7 @@ export class InvoiceRepository {
                 updated_at = ?
             WHERE id = ?
         `;
-        db.run(sql, [reason, now, now, id]);
+        db.run(sql, [reason, statusDate, now, id]);
     }
 
     /**

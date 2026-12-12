@@ -1,9 +1,9 @@
 /**
  * Gestão Segura de Chaves de Assinatura
- * Carrega chave privada de variável de ambiente
+ * Carrega chave privada de variável de ambiente (browser-safe, sem Buffer).
  */
 
-// Chave de demonstração (apenas para desenvolvimento)
+// Chave de demonstração (apenas para desenvolvimento / seeds AGT)
 const DEMO_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----
 MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCYQ6yvKCwz9h1f
 BHz+s3OcbA3vSGgMZwyYSsP/NBu4r68h73jiJ8RzULS0yLcV/1FrxW4FU3KynFU6
@@ -33,31 +33,50 @@ Zj1KLma9hjA7+m04NmOwrpZOrMEBW7V9CmOHHFfgDvvAkte4i68IpIiN3tSS1uEO
 CK6Ep9FKoUVq2aLvai7/tGw=
 -----END PRIVATE KEY-----`;
 
+function decodeBase64Utf8(b64: string): string {
+    // Browser-safe (sem Buffer) — funciona também no Node via atob polyfill do Next
+    if (typeof atob === 'function') {
+        const binary = atob(b64);
+        try {
+            return decodeURIComponent(
+                Array.from(binary, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`).join('')
+            );
+        } catch {
+            return binary;
+        }
+    }
+    // Fallback Node
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return Buffer.from(b64, 'base64').toString('utf-8');
+}
+
 /**
  * Obtém a chave privada de forma segura
  * Prioridade: 1) Variável de ambiente (produção), 2) Chave demo (desenvolvimento)
  */
 export function getPrivateKey(): string {
     // 1. Tentar carregar de variável de ambiente (base64 encoded)
-    const envKeyB64 = process.env.AGT_PRIVATE_KEY_B64;
+    const envKeyB64 = process.env.NEXT_PUBLIC_AGT_PRIVATE_KEY_B64 || process.env.AGT_PRIVATE_KEY_B64;
     if (envKeyB64 && envKeyB64.trim().length > 0) {
         try {
-            // Decode from base64
-            const decoded = Buffer.from(envKeyB64, 'base64').toString('utf-8');
-            return decoded;
+            const decoded = decodeBase64Utf8(envKeyB64.trim());
+            if (decoded.includes('PRIVATE KEY')) {
+                return decoded.replace(/\\n/g, '\n');
+            }
+            console.error('[KeyManager] AGT_PRIVATE_KEY_B64 decodificada não contém PEM válido.');
         } catch (e) {
             console.error('[KeyManager] Erro ao decodificar AGT_PRIVATE_KEY_B64:', e);
         }
     }
 
-    // 2. Tentar carregar chave direta (formato PEM)
-    const envKeyDirect = process.env.AGT_PRIVATE_KEY;
+    // 2. Tentar carregar chave directa (formato PEM) — só útil no servidor / NEXT_PUBLIC
+    const envKeyDirect = process.env.NEXT_PUBLIC_AGT_PRIVATE_KEY || process.env.AGT_PRIVATE_KEY;
     if (envKeyDirect && envKeyDirect.includes('PRIVATE KEY')) {
-        return envKeyDirect;
+        return envKeyDirect.replace(/\\n/g, '\n');
     }
 
-    // 3. Fallback para chave de demonstração (assinatura corre no browser)
-    console.warn('[KeyManager] A usar chave de demonstração. Configure AGT_PRIVATE_KEY_B64 para produção fiscal.');
+    // 3. Fallback para chave de demonstração (assinatura no browser / seeds AGT)
+    console.warn('[KeyManager] A usar chave de demonstração. Configure NEXT_PUBLIC_AGT_PRIVATE_KEY_B64 para produção fiscal.');
     return DEMO_PRIVATE_KEY;
 }
 
@@ -65,8 +84,8 @@ export function getPrivateKey(): string {
  * Verifica se está usando chave de produção
  */
 export function isProductionKeyConfigured(): boolean {
-    const envKeyB64 = process.env.AGT_PRIVATE_KEY_B64;
-    const envKeyDirect = process.env.AGT_PRIVATE_KEY;
+    const envKeyB64 = process.env.NEXT_PUBLIC_AGT_PRIVATE_KEY_B64 || process.env.AGT_PRIVATE_KEY_B64;
+    const envKeyDirect = process.env.NEXT_PUBLIC_AGT_PRIVATE_KEY || process.env.AGT_PRIVATE_KEY;
 
     return Boolean(
         (envKeyB64 && envKeyB64.trim().length > 0) ||
